@@ -1,0 +1,21 @@
+---
+- name: Stop Examin DevOps Application
+  hosts: localhost
+  connection: local
+  vars:
+    container_name: examin-devops-container
+
+  tasks:
+    - name: Stop container
+      command: docker stop {{ container_name }}
+      ignore_errors: yes
+      register: stop_result
+
+    - name: Remove container
+      command: docker rm {{ container_name }}
+      ignore_errors: yes
+      when: stop_result is not failed
+
+    - name: Display status
+      debug:
+        msg: "Application stopped and container removed"

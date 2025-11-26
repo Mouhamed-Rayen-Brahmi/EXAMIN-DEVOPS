@@ -1,0 +1,98 @@
+---
+- name: Deploy Examin DevOps Flask Application
+  hosts: webservers
+  become: yes
+  vars:
+    app_name: examin-devops-app
+    container_name: examin-devops-container
+    app_port: 5000
+    docker_image: "{{ app_name }}:latest"
+    app_directory: /opt/examin-devops
+
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+      when: ansible_os_family == "Debian"
+
+    - name: Install required packages
+      apt:
+        name:
+          - docker.io
+          - python3-pip
+          - python3-docker
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Start and enable Docker service
+      systemd:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Add current user to docker group
+      user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: yes
+
+    - name: Create application directory
+      file:
+        path: "{{ app_directory }}"
+        state: directory
+        mode: '0755'
+
+    - name: Copy application files
+      copy:
+        src: "{{ item }}"
+        dest: "{{ app_directory }}/"
+        mode: '0644'
+      with_items:
+        - ../main.py
+        - ../requirements.txt
+        - ../Dockerfile
+
+    - name: Build Docker image
+      docker_image:
+        name: "{{ app_name }}"
+        tag: latest
+        source: build
+        build:
+          path: "{{ app_directory }}"
+        state: present
+
+    - name: Stop existing container if running
+      docker_container:
+        name: "{{ container_name }}"
+        state: absent
+      ignore_errors: yes
+
+    - name: Run Docker container
+      docker_container:
+        name: "{{ container_name }}"
+        image: "{{ docker_image }}"
+        state: started
+        restart_policy: unless-stopped
+        ports:
+          - "{{ app_port }}:{{ app_port }}"
+        detach: yes
+
+    - name: Wait for application to be ready
+      wait_for:
+        port: "{{ app_port }}"
+        delay: 5
+        timeout: 30
+
+    - name: Verify application health
+      uri:
+        url: "http://localhost:{{ app_port }}/api/health"
+        method: GET
+        status_code: 200
+      register: health_check
+      retries: 3
+      delay: 5
+
+    - name: Display deployment status
+      debug:
+        msg: "Application deployed successfully! Access at http://{{ ansible_host }}:{{ app_port }}"

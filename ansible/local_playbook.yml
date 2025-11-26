@@ -1,0 +1,84 @@
+---
+- name: Deploy Examin DevOps Flask Application Locally
+  hosts: localhost
+  connection: local
+  vars:
+    app_name: examin-devops-app
+    container_name: examin-devops-container
+    app_port: 5000
+    docker_image: "{{ app_name }}:latest"
+    app_directory: "{{ playbook_dir }}/.."
+
+  tasks:
+    - name: Check if Docker is running
+      command: docker info
+      register: docker_check
+      ignore_errors: yes
+      changed_when: false
+
+    - name: Fail if Docker is not running
+      fail:
+        msg: "Docker is not running. Please start Docker Desktop and try again."
+      when: docker_check.rc != 0
+
+    - name: Build Docker image
+      command: docker build -t {{ docker_image }} .
+      args:
+        chdir: "{{ app_directory }}"
+      register: build_result
+
+    - name: Display build output
+      debug:
+        var: build_result.stdout_lines
+
+    - name: Stop existing container if running
+      command: docker stop {{ container_name }}
+      ignore_errors: yes
+      register: stop_result
+
+    - name: Remove existing container
+      command: docker rm {{ container_name }}
+      ignore_errors: yes
+      when: stop_result is not failed
+
+    - name: Run Docker container
+      command: >
+        docker run -d
+        --name {{ container_name }}
+        -p {{ app_port }}:{{ app_port }}
+        --restart unless-stopped
+        {{ docker_image }}
+      register: run_result
+
+    - name: Display container ID
+      debug:
+        msg: "Container started with ID: {{ run_result.stdout }}"
+
+    - name: Wait for application to start
+      pause:
+        seconds: 5
+
+    - name: Get container logs
+      command: docker logs {{ container_name }}
+      register: logs
+
+    - name: Display application logs
+      debug:
+        msg: "{{ logs.stdout_lines }}"
+
+    - name: Verify application is running
+      uri:
+        url: "http://localhost:{{ app_port }}/api/health"
+        method: GET
+        status_code: 200
+      register: health_check
+      retries: 3
+      delay: 2
+
+    - name: Display deployment status
+      debug:
+        msg: 
+          - "✓ Application deployed successfully!"
+          - "Access the app at: http://localhost:{{ app_port }}"
+          - "Health endpoint: http://localhost:{{ app_port }}/api/health"
+          - "API documentation: http://localhost:{{ app_port }}/"
